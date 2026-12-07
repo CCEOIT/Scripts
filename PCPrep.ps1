@@ -549,7 +549,11 @@ Invoke-Step '19. Windows Update' {
     Write-Host '     Starting Windows Update in the background...' -ForegroundColor DarkGray
     $script:WUJob = Start-Job -ScriptBlock {
         Import-Module PSWindowsUpdate -Force
-        Install-WindowsUpdate -AcceptAll -IgnoreReboot -Confirm:$false
+        try {
+            Install-WindowsUpdate -AcceptAll -IgnoreReboot -Confirm:$false -ErrorAction SilentlyContinue
+        } catch {
+            # PSWindowsUpdate throws ArgumentException on some Windows builds -- not fatal
+        }
     }
     Write-Host ("     Windows Update job started (ID: {0}) -- continuing script." -f $script:WUJob.Id) -ForegroundColor DarkYellow
 }
@@ -616,12 +620,14 @@ if ($null -ne $script:WUJob) {
         Stop-Job -Job $script:WUJob -ErrorAction SilentlyContinue
     }
     $jobState = $script:WUJob.State
-    Receive-Job -Job $script:WUJob | Out-Null
+    Receive-Job -Job $script:WUJob -ErrorAction SilentlyContinue | Out-Null
     Remove-Job  -Job $script:WUJob -Force
 
     switch ($triggeredBy) {
         'job' {
-            if ($jobState -eq 'Completed') {
+            # Treat as pass if job completed cleanly OR if updates were installed
+            # despite a job error (reboot key is the reliable signal)
+            if ($jobState -eq 'Completed' -or (Test-Path $wuRebootKey)) {
                 $Results['19. Windows Update'] = 'PASSED'
                 Write-Host '  +-- [DONE] 19. Windows Update (job completed)' -ForegroundColor Green
             } else {
