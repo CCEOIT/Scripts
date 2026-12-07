@@ -32,8 +32,40 @@ $UmbrellaDest  = 'C:\ProgramData\Cisco\Cisco Secure Client\Umbrella'
 $Results      = [ordered]@{}
 $script:WUJob = $null
 
+# Step registry (number -> display name) used by the selection menu
+$StepMenu = [ordered]@{
+    '01' = '01. Connect to WiFi'
+    '02' = '02. Power and Sleep Settings'
+    '03' = '03. .NET 8 Desktop Runtime'
+    '04' = '04. Dell Command Update'
+    '05' = '05. Remove Dell SupportAssist Apps'
+    '06' = '06. Syxsense'
+    '07' = '07. Cisco Secure Client -- VPN'
+    '08' = '08. Cisco Secure Client -- Umbrella'
+    '09' = '09. Umbrella OrgInfo.json config'
+    '10' = '10. Adobe Acrobat Reader'
+    '11' = '11. Zoom (64-bit)'
+    '12' = '12. Slack'
+    '13' = '13. Microsoft Teams'
+    '14' = "14. Join Domain ($DomainName)"
+    '15' = '15. Set Desktop Wallpaper'
+    '16' = '16. Windows Update'
+    '17' = '17. Dell Command Update -- Apply Updates'
+    '18' = '18. Sentinel One'
+}
+
+$EnabledSteps = [ordered]@{}
+foreach ($k in $StepMenu.Keys) { $EnabledSteps[$k] = $true }
+
 function Invoke-Step {
     param([string]$Name, [scriptblock]$Action)
+    # Check enabled state by step number (first 2 chars of name)
+    $stepNum = $Name.Substring(0, 2)
+    if ($script:EnabledSteps.Contains($stepNum) -and -not $script:EnabledSteps[$stepNum]) {
+        Write-Host ("`n  +-- {0}  [SKIPPED]" -f $Name) -ForegroundColor DarkGray
+        $script:Results[$Name] = 'SKIPPED'
+        return
+    }
     Write-Host ("`n  +-- {0}" -f $Name) -ForegroundColor Yellow
     try {
         & $Action
@@ -157,6 +189,47 @@ $now = Get-Date -f 'yyyy-MM-dd HH:mm'
 Write-Host "`n$HR" -ForegroundColor Cyan
 Write-Host "  CenterState CEO  --  PC Prep Script  |  $now" -ForegroundColor Cyan
 Write-Host "$HR`n" -ForegroundColor Cyan
+
+# -- Step Selection Menu ------------------------------------------------------
+function Show-StepMenu {
+    Write-Host "`n$HR" -ForegroundColor Cyan
+    Write-Host '  STEP SELECTION -- Toggle steps on/off, then press R to run' -ForegroundColor Cyan
+    Write-Host $HR -ForegroundColor Cyan
+    Write-Host '  Commands:  <number> = toggle step   A = all on   N = none   R = run' -ForegroundColor DarkGray
+    Write-Host ''
+    foreach ($k in $script:StepMenu.Keys) {
+        $mark  = if ($script:EnabledSteps[$k]) { '[X]' } else { '[ ]' }
+        $color = if ($script:EnabledSteps[$k]) { 'White' } else { 'DarkGray' }
+        Write-Host ("  {0}) {1}  {2}" -f $k, $mark, $script:StepMenu[$k]) -ForegroundColor $color
+    }
+    Write-Host ''
+    Write-Host $HR -ForegroundColor Cyan
+}
+
+$menuDone = $false
+while (-not $menuDone) {
+    Show-StepMenu
+    $menuChoice = (Read-Host '  Enter choice').Trim().ToUpper()
+
+    if ($menuChoice -eq 'R' -or $menuChoice -eq '') {
+        $menuDone = $true
+    } elseif ($menuChoice -eq 'A') {
+        foreach ($k in $StepMenu.Keys) { $EnabledSteps[$k] = $true }
+    } elseif ($menuChoice -eq 'N') {
+        foreach ($k in $StepMenu.Keys) { $EnabledSteps[$k] = $false }
+    } else {
+        $padded = $menuChoice.PadLeft(2, '0')
+        if ($StepMenu.Contains($padded)) {
+            $EnabledSteps[$padded] = -not $EnabledSteps[$padded]
+        } else {
+            Write-Host '  Unrecognized input. Enter a step number (1-18), A, N, or R.' -ForegroundColor Red
+        }
+    }
+}
+
+$selectedCount = ($EnabledSteps.Values | Where-Object { $_ -eq $true }).Count
+Write-Host ("`n  Running {0} of {1} steps..." -f $selectedCount, $StepMenu.Count) -ForegroundColor Cyan
+Write-Host ''
 
 # =============================================================================
 # 01. Connect to WiFi
@@ -538,15 +611,17 @@ Write-Host "`n$HR" -ForegroundColor Cyan
 Write-Host '  FINAL SUMMARY' -ForegroundColor Cyan
 Write-Host $HR -ForegroundColor Cyan
 
-$passed = 0; $failed = 0
+$passed = 0; $failed = 0; $skipped = 0
 foreach ($entry in $Results.GetEnumerator()) {
     if ($entry.Value -eq 'PASSED') {
-        Write-Host ("  [PASS]  {0}" -f $entry.Key) -ForegroundColor Green
+        Write-Host ("  [PASS]    {0}" -f $entry.Key) -ForegroundColor Green
         $passed++
-    }
-    else {
-        Write-Host ("  [FAIL]  {0}" -f $entry.Key) -ForegroundColor Red
-        Write-Host ("          {0}" -f $entry.Value) -ForegroundColor DarkRed
+    } elseif ($entry.Value -eq 'SKIPPED') {
+        Write-Host ("  [SKIP]    {0}" -f $entry.Key) -ForegroundColor DarkGray
+        $skipped++
+    } else {
+        Write-Host ("  [FAIL]    {0}" -f $entry.Key) -ForegroundColor Red
+        Write-Host ("            {0}" -f $entry.Value) -ForegroundColor DarkRed
         $failed++
     }
 }
@@ -554,7 +629,7 @@ foreach ($entry in $Results.GetEnumerator()) {
 $hr2 = '-' * 64
 $summaryColor = if ($failed -eq 0) { 'Green' } else { 'Yellow' }
 Write-Host $hr2 -ForegroundColor Cyan
-Write-Host ("  Passed: {0}   Failed: {1}" -f $passed, $failed) -ForegroundColor $summaryColor
+Write-Host ("  Passed: {0}   Failed: {1}   Skipped: {2}" -f $passed, $failed, $skipped) -ForegroundColor $summaryColor
 Write-Host ("  Log:    {0}" -f $LogFile) -ForegroundColor DarkGray
 Write-Host "$HR`n" -ForegroundColor Cyan
 
