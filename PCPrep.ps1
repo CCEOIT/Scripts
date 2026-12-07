@@ -28,6 +28,9 @@ $CiscoUmbr     = Join-Path $CiscoBase 'cisco-secure-client-win-5.1.14.145-umbrel
 $OrgInfoSrc    = 'D:\PC_Prep\OrgInfo.json'
 $UmbrellaDest  = 'C:\ProgramData\Cisco\Cisco Secure Client\Umbrella'
 
+# Detect Dell hardware -- guards Dell-specific steps
+$IsDell = (Get-WmiObject -Class Win32_ComputerSystem).Manufacturer -ilike '*Dell*'
+
 # -- Step engine --------------------------------------------------------------
 $Results      = [ordered]@{}
 $script:WUJob = $null
@@ -37,21 +40,24 @@ $StepMenu = [ordered]@{
     '01' = '01. Connect to WiFi'
     '02' = '02. Power and Sleep Settings'
     '03' = '03. .NET 8 Desktop Runtime'
-    '04' = '04. Dell Command Update'
-    '05' = '05. Remove Dell SupportAssist Apps'
+    '04' = '04. Dell Command Update (Dell only)'
+    '05' = '05. Remove Dell SupportAssist Apps (Dell only)'
     '06' = '06. Syxsense'
     '07' = '07. Cisco Secure Client -- VPN'
     '08' = '08. Cisco Secure Client -- Umbrella'
     '09' = '09. Umbrella OrgInfo.json config'
     '10' = '10. Adobe Acrobat Reader'
-    '11' = '11. Zoom (64-bit)'
-    '12' = '12. Slack'
-    '13' = '13. Microsoft Teams'
-    '14' = "14. Join Domain ($DomainName)"
-    '15' = '15. Set Desktop Wallpaper'
-    '16' = '16. Windows Update'
-    '17' = '17. Dell Command Update -- Apply Updates'
-    '18' = '18. Sentinel One'
+    '11' = '11. Adobe Creative Cloud'
+    '12' = '12. Google Chrome'
+    '13' = '13. Zoom (64-bit)'
+    '14' = '14. Slack'
+    '15' = '15. Microsoft Teams'
+    '16' = '16. Microsoft 365'
+    '17' = "17. Join Domain ($DomainName)"
+    '18' = '18. Set Desktop Wallpaper'
+    '19' = '19. Windows Update'
+    '20' = '20. Dell Command Update -- Apply Updates (Dell only)'
+    '21' = '21. Sentinel One'
 }
 
 $EnabledSteps = [ordered]@{}
@@ -312,7 +318,8 @@ Invoke-Step '03. .NET 8 Desktop Runtime' {
 # =============================================================================
 # 04. Dell Command Update (install)
 # =============================================================================
-Invoke-Step '04. Dell Command Update' {
+Invoke-Step '04. Dell Command Update (Dell only)' {
+    if (-not $IsDell) { Write-Host '     Not a Dell machine -- skipping.' -ForegroundColor DarkGray; return }
     # Remove any legacy (non-Universal) version -- it causes winget to hang
     $regPaths = @(
         'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
@@ -354,7 +361,8 @@ Invoke-Step '04. Dell Command Update' {
 #     More specific patterns removed first so the broad pass only catches
 #     the main app if it is still present.
 # =============================================================================
-Invoke-Step '05. Remove Dell SupportAssist Apps' {
+Invoke-Step '05. Remove Dell SupportAssist Apps (Dell only)' {
+    if (-not $IsDell) { Write-Host '     Not a Dell machine -- skipping.' -ForegroundColor DarkGray; return }
     Remove-AppIfPresent 'SupportAssist Remediation'
     Remove-AppIfPresent 'SupportAssist OS Recovery Plugin'
     Remove-AppIfPresent 'Dell SupportAssist'
@@ -421,9 +429,23 @@ Invoke-Step '10. Adobe Acrobat Reader' {
 }
 
 # =============================================================================
-# 11. Zoom (64-bit)
+# 11. Adobe Creative Cloud
 # =============================================================================
-Invoke-Step '11. Zoom (64-bit)' {
+Invoke-Step '11. Adobe Creative Cloud' {
+    Invoke-Winget 'Adobe.CreativeCloud' -Source 'winget'
+}
+
+# =============================================================================
+# 12. Google Chrome
+# =============================================================================
+Invoke-Step '12. Google Chrome' {
+    Invoke-Winget 'Google.Chrome' -Source 'winget'
+}
+
+# =============================================================================
+# 13. Zoom (64-bit)
+# =============================================================================
+Invoke-Step '13. Zoom (64-bit)' {
     if (Test-AppInstalled 'Zoom') {
         Write-Host '     Already installed: Zoom' -ForegroundColor DarkGray
         return
@@ -434,23 +456,34 @@ Invoke-Step '11. Zoom (64-bit)' {
 }
 
 # =============================================================================
-# 12. Slack
+# 14. Slack
 # =============================================================================
-Invoke-Step '12. Slack' {
+Invoke-Step '14. Slack' {
     Invoke-Winget 'SlackTechnologies.Slack' -Source 'winget' -Scope 'user'
 }
 
 # =============================================================================
-# 13. Microsoft Teams
+# 15. Microsoft Teams
 # =============================================================================
-Invoke-Step '13. Microsoft Teams' {
+Invoke-Step '15. Microsoft Teams' {
     Invoke-Winget 'Microsoft.Teams' -Source 'winget'
 }
 
 # =============================================================================
-# 14. Join Domain
+# 16. Microsoft 365
 # =============================================================================
-Invoke-Step "14. Join Domain ($DomainName)" {
+Invoke-Step '16. Microsoft 365' {
+    if ((Test-AppInstalled 'Microsoft 365') -or (Test-AppInstalled 'Microsoft Office')) {
+        Write-Host '     Already installed: Microsoft 365 / Office' -ForegroundColor DarkGray
+        return
+    }
+    Invoke-Winget 'Microsoft.Office' -Source 'winget'
+}
+
+# =============================================================================
+# 17. Join Domain
+# =============================================================================
+Invoke-Step "17. Join Domain ($DomainName)" {
     $cs = Get-WmiObject -Class Win32_ComputerSystem
     if ($cs.PartOfDomain -and $cs.Domain -ieq $DomainName) {
         Write-Host "     Already a member of $DomainName -- skipping." -ForegroundColor DarkGray
@@ -463,9 +496,9 @@ Invoke-Step "14. Join Domain ($DomainName)" {
 }
 
 # =============================================================================
-# 15. Set Desktop Wallpaper for All Users
+# 18. Set Desktop Wallpaper for All Users
 # =============================================================================
-Invoke-Step '15. Set Desktop Wallpaper' {
+Invoke-Step '18. Set Desktop Wallpaper' {
     $wallSrc  = 'D:\PC_Prep\CenterstateCEO_LOGO.png'
     $wallDest = 'C:\Windows\Web\Wallpaper\CenterstateCEO_LOGO.png'
 
@@ -506,9 +539,9 @@ public class WallpaperSetter {
 }
 
 # =============================================================================
-# 16. Windows Update (background job -- script continues to step 17)
+# 19. Windows Update (background job -- script continues to step 20)
 # =============================================================================
-Invoke-Step '16. Windows Update' {
+Invoke-Step '19. Windows Update' {
     Write-Host '     Installing PSWindowsUpdate module...' -ForegroundColor DarkGray
     Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force | Out-Null
     Install-Module -Name PSWindowsUpdate -Force -AllowClobber -Scope AllUsers | Out-Null
@@ -522,9 +555,10 @@ Invoke-Step '16. Windows Update' {
 }
 
 # =============================================================================
-# 17. Dell Command Update -- Apply Driver Updates
+# 20. Dell Command Update -- Apply Driver Updates
 # =============================================================================
-Invoke-Step '17. Dell Command Update -- Apply Updates' {
+Invoke-Step '20. Dell Command Update -- Apply Updates (Dell only)' {
+    if (-not $IsDell) { Write-Host '     Not a Dell machine -- skipping.' -ForegroundColor DarkGray; return }
     $dcuCli = @(
         'C:\Program Files\Dell\CommandUpdate\dcu-cli.exe',
         'C:\Program Files (x86)\Dell\CommandUpdate\dcu-cli.exe'
@@ -548,9 +582,9 @@ Invoke-Step '17. Dell Command Update -- Apply Updates' {
 }
 
 # =============================================================================
-# 18. Sentinel One (installed last so it does not flag earlier install activity)
+# 21. Sentinel One (installed last so it does not flag earlier install activity)
 # =============================================================================
-Invoke-Step '18. Sentinel One' {
+Invoke-Step '21. Sentinel One' {
     if ((Get-Service 'SentinelAgent' -ErrorAction SilentlyContinue) -or (Test-AppInstalled 'Sentinel Agent')) {
         Write-Host '     Already installed: Sentinel One' -ForegroundColor DarkGray
         return
@@ -588,20 +622,20 @@ if ($null -ne $script:WUJob) {
     switch ($triggeredBy) {
         'job' {
             if ($jobState -eq 'Completed') {
-                $Results['16. Windows Update'] = 'PASSED'
-                Write-Host '  +-- [DONE] 15. Windows Update (job completed)' -ForegroundColor Green
+                $Results['19. Windows Update'] = 'PASSED'
+                Write-Host '  +-- [DONE] 19. Windows Update (job completed)' -ForegroundColor Green
             } else {
-                $Results['16. Windows Update'] = "FAILED: Job ended in state '$jobState'"
-                Write-Host ("  +-- [FAIL] 15. Windows Update: job state = {0}" -f $jobState) -ForegroundColor Red
+                $Results['19. Windows Update'] = "FAILED: Job ended in state '$jobState'"
+                Write-Host ("  +-- [FAIL] 19. Windows Update: job state = {0}" -f $jobState) -ForegroundColor Red
             }
         }
         'reboot-flag' {
-            $Results['16. Windows Update'] = 'PASSED'
-            Write-Host '  +-- [DONE] 15. Windows Update (updates installed, reboot pending)' -ForegroundColor Green
+            $Results['19. Windows Update'] = 'PASSED'
+            Write-Host '  +-- [DONE] 19. Windows Update (updates installed, reboot pending)' -ForegroundColor Green
         }
         default {
-            $Results['16. Windows Update'] = 'FAILED: Timed out after 45 minutes'
-            Write-Host '  +-- [FAIL] 15. Windows Update: timed out after 45 minutes' -ForegroundColor Red
+            $Results['19. Windows Update'] = 'FAILED: Timed out after 45 minutes'
+            Write-Host '  +-- [FAIL] 19. Windows Update: timed out after 45 minutes' -ForegroundColor Red
         }
     }
 }
