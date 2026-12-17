@@ -400,17 +400,26 @@ $wifiXml = @"
 $xmlPath = "$env:TEMP\pathways_wifi.xml"
 $wifiXml | Set-Content -Path $xmlPath -Encoding UTF8
 
-$addResult = netsh wlan add profile filename="$xmlPath" user=all
+# Detect the WiFi interface name so all netsh calls target it explicitly
+$wifiInterface = (netsh wlan show interfaces) -match '^\s*Name\s*:' |
+    ForEach-Object { ($_ -split ':\s*', 2)[1].Trim() } |
+    Select-Object -First 1
+Write-Log "WiFi interface detected: $wifiInterface"
+
+$addResult = netsh wlan add profile filename="$xmlPath" interface="$wifiInterface" user=all
 Write-Log "WiFi profile import: $addResult"
 Remove-Item $xmlPath -Force -ErrorAction SilentlyContinue
 
-# Force auto-connect on after import (belt-and-suspenders in case Windows resets it)
-netsh wlan set profileparameter name="$targetSSID" connectionmode=auto | Out-Null
-Write-Log "WiFi auto-connect enforced for: $targetSSID"
+# Force auto-connect on the named interface (without it Windows sometimes ignores the XML value)
+netsh wlan set profileparameter name="$targetSSID" interface="$wifiInterface" connectionmode=auto | Out-Null
+Write-Log "WiFi auto-connect enforced on interface: $wifiInterface"
 
 # Connect and verify
-netsh wlan connect name="$targetSSID" | Out-Null
+netsh wlan connect name="$targetSSID" interface="$wifiInterface" | Out-Null
 Start-Sleep -Seconds 8
+
+# Set auto-connect one more time after connecting -- Windows sometimes resets it on first connect
+netsh wlan set profileparameter name="$targetSSID" interface="$wifiInterface" connectionmode=auto | Out-Null
 
 $currentSSID = (netsh wlan show interfaces) -match '^\s*SSID\s*:' |
     Where-Object { $_ -notmatch 'BSSID' } |
@@ -433,23 +442,29 @@ $wsh        = New-Object -ComObject WScript.Shell
 $chromeBin  = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 $edgeBin    = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 
-# Remove ALL existing Chrome shortcuts from the desktop first to avoid duplicates
-Get-ChildItem "$userProfile\Desktop" -Filter '*.lnk' -Force -ErrorAction SilentlyContinue | ForEach-Object {
-    try {
-        $target = $wsh.CreateShortcut($_.FullName).TargetPath
-        if ($target -like '*chrome*') {
-            Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
-            Write-Log "Desktop: removed old Chrome shortcut $($_.Name)"
-        }
-    } catch {}
+# Desktops to sweep for stale browser shortcuts (user + public)
+$allDesktops = @("$userProfile\Desktop", 'C:\Users\Public\Desktop')
+
+# Remove ALL existing Chrome shortcuts from both desktops to prevent duplicates
+foreach ($desk in $allDesktops) {
+    Get-ChildItem $desk -Filter '*.lnk' -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            $target = $wsh.CreateShortcut($_.FullName).TargetPath
+            if ($target -like '*chrome*') {
+                Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+                Write-Log "Desktop: removed old Chrome shortcut $($_.Name) from $desk"
+            }
+        } catch {}
+    }
 }
 
-# Create a single clean Chrome shortcut
+# Create a single clean Chrome shortcut on the user desktop
 $chromeShortcut = "$userProfile\Desktop\Google Chrome.lnk"
 if (Test-Path $chromeBin) {
     $s = $wsh.CreateShortcut($chromeShortcut)
-    $s.TargetPath  = $chromeBin
-    $s.Description = 'Google Chrome'
+    $s.TargetPath    = $chromeBin
+    $s.IconLocation  = "$chromeBin,0"
+    $s.Description   = 'Google Chrome'
     $s.Save()
     Write-Log "Created Chrome shortcut on Desktop"
 
@@ -467,22 +482,25 @@ if (Test-Path $chromeBin) {
     Write-Log "Chrome executable not found at $chromeBin - shortcut not created" 'WARN'
 }
 
-# Edge shortcut - remove any existing ones first, then recreate
-Get-ChildItem "$userProfile\Desktop" -Filter '*.lnk' -Force -ErrorAction SilentlyContinue | ForEach-Object {
-    try {
-        $target = $wsh.CreateShortcut($_.FullName).TargetPath
-        if ($target -like '*msedge*' -or $target -like '*MicrosoftEdge*') {
-            Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
-            Write-Log "Desktop: removed old Edge shortcut $($_.Name)"
-        }
-    } catch {}
+# Remove ALL existing Edge shortcuts from both desktops
+foreach ($desk in $allDesktops) {
+    Get-ChildItem $desk -Filter '*.lnk' -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        try {
+            $target = $wsh.CreateShortcut($_.FullName).TargetPath
+            if ($target -like '*msedge*' -or $target -like '*MicrosoftEdge*') {
+                Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+                Write-Log "Desktop: removed old Edge shortcut $($_.Name) from $desk"
+            }
+        } catch {}
+    }
 }
 
 $edgeShortcut = "$userProfile\Desktop\Microsoft Edge.lnk"
 if (Test-Path $edgeBin) {
     $s = $wsh.CreateShortcut($edgeShortcut)
-    $s.TargetPath  = $edgeBin
-    $s.Description = 'Microsoft Edge'
+    $s.TargetPath   = $edgeBin
+    $s.IconLocation = "$edgeBin,0"
+    $s.Description  = 'Microsoft Edge'
     $s.Save()
     Write-Log "Created Edge shortcut on Desktop"
 } else {
