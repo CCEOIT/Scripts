@@ -490,6 +490,35 @@ if (Test-Path $edgeBin) {
 }
 
 # ===========================================================================
+# 11. REGISTER SPLASH SCREEN TO SHOW ON NEXT LOGIN
+# Uses RunOnce so it fires exactly once after the reboot, then removes itself.
+# ===========================================================================
+Write-Log "--- Registering post-reboot splash screen ---"
+
+$splashPath   = 'C:\Scripts\SplashScreen.html'
+$chromeBinSpl = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+$edgeBinSpl   = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+
+if (Test-Path $splashPath) {
+    # Pick whichever browser is available; Chrome preferred
+    $browser = if (Test-Path $chromeBinSpl) { $chromeBinSpl } elseif (Test-Path $edgeBinSpl) { $edgeBinSpl } else { $null }
+
+    if ($browser) {
+        $splashCmd = "`"$browser`" --app=`"file:///$splashPath`" --start-fullscreen --no-first-run"
+        Set-ItemProperty `
+            -Path  'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' `
+            -Name  'PathwaysSplash' `
+            -Value $splashCmd `
+            -Force
+        Write-Log "Splash screen registered for next login."
+    } else {
+        Write-Log "No browser found for splash screen - skipping." 'WARN'
+    }
+} else {
+    Write-Log "SplashScreen.html not found at $splashPath - skipping." 'WARN'
+}
+
+# ===========================================================================
 # Done
 # ===========================================================================
 Write-Log "=== Student Cleanup Complete ==="

@@ -19,9 +19,10 @@ if not exist "C:\Scripts" (
     echo  Created C:\Scripts
 )
 
-:: Copy both scripts
+:: Copy all scripts
 copy /y "%~dp0StudentCleanup.ps1"       "C:\Scripts\StudentCleanup.ps1"       >nul
 copy /y "%~dp0LaunchStudentCleanup.bat" "C:\Scripts\LaunchStudentCleanup.bat" >nul
+copy /y "%~dp0SplashScreen.html"        "C:\Scripts\SplashScreen.html"        >nul
 echo  Files copied to C:\Scripts.
 
 :: Create Edge desktop shortcut if it doesn't already exist
