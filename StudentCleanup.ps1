@@ -170,179 +170,102 @@ if ($dsregStatus -match 'WorkplaceJoined\s*:\s*YES') {
 }
 
 # ===========================================================================
-# 4. RESET GOOGLE CHROME (clear all browsing data, reset to defaults)
+# 4. RESET GOOGLE CHROME - full profile wipe
 # ===========================================================================
 Write-Log "--- Resetting Google Chrome ---"
 
-Stop-AppIfRunning 'chrome'
+# Kill Chrome and wait until all processes are confirmed dead
+$chromeRetry = 0
+do {
+    Stop-Process -Name 'chrome' -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    $chromeRetry++
+} while ((Get-Process -Name 'chrome' -ErrorAction SilentlyContinue) -and $chromeRetry -lt 10)
+
+if (Get-Process -Name 'chrome' -ErrorAction SilentlyContinue) {
+    Write-Log "WARNING: Chrome could not be fully stopped after $chromeRetry attempts." 'WARN'
+} else {
+    Write-Log "Chrome confirmed stopped."
+}
 
 $chromeUserData = "$userProfile\AppData\Local\Google\Chrome\User Data"
 if (Test-Path $chromeUserData) {
-    # Items to delete inside the Default profile (history, cache, cookies, saved passwords, etc.)
-    $chromeProfileItems = @(
-        'Default\History',
-        'Default\History-journal',
-        'Default\Cookies',
-        'Default\Cookies-journal',
-        'Default\Cache',
-        'Default\Code Cache',
-        'Default\GPUCache',
-        'Default\Login Data',
-        'Default\Login Data For Account',
-        'Default\Login Data-journal',
-        'Default\Web Data',
-        'Default\Web Data-journal',
-        'Default\Favicons',
-        'Default\Media History',
-        'Default\Network Action Predictor',
-        'Default\Visited Links',
-        'Default\Top Sites',
-        'Default\Shortcuts',
-        'Default\Last Session',
-        'Default\Last Tabs',
-        'Default\Current Session',
-        'Default\Current Tabs',
-        'Default\Session Storage',
-        'Default\Local Storage',
-        'Default\IndexedDB',
-        'Default\databases',
-        'Default\Extension State',
-        'Default\Service Worker',
-        'Default\File System',
-        'Default\Platform Notifications',
-        'Default\Download Metadata',
-        'Default\Affiliation Database',
-        'Default\Sync Data',
-        'Default\Sync Extension Settings',
-        'Default\Extension Cookies',
-        'Default\Autofill',
-        'Default\BudgetDatabase',
-        'Default\shared_proto_db',
-        'GrShaderCache',
-        'ShaderCache',
-        'Crashpad'
-    )
-    foreach ($item in $chromeProfileItems) {
-        $fullPath = Join-Path $chromeUserData $item
-        if (Test-Path $fullPath) {
-            Remove-Item $fullPath -Recurse -Force -ErrorAction SilentlyContinue
-            Write-Log "Chrome: removed $item"
+    # Delete every profile folder (Default, Profile 1, Profile 2, etc.)
+    Get-ChildItem $chromeUserData -Directory | Where-Object {
+        $_.Name -eq 'Default' -or $_.Name -match '^Profile \d+$'
+    } | ForEach-Object {
+        Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Log "Chrome: deleted profile folder $($_.Name)"
+    }
+
+    # Also wipe shared cache folders outside the profile
+    foreach ($folder in @('GrShaderCache','ShaderCache','Crashpad','GraphiteDawnCache')) {
+        $p = Join-Path $chromeUserData $folder
+        if (Test-Path $p) {
+            Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue
+            Write-Log "Chrome: deleted $folder"
         }
     }
 
-    # Reset Chrome preferences to defaults (clears extensions, settings, homepage)
-    $chromePrefFile = Join-Path $chromeUserData 'Default\Preferences'
-    if (Test-Path $chromePrefFile) {
-        Remove-Item $chromePrefFile -Force -ErrorAction SilentlyContinue
-        Write-Log "Chrome: removed Preferences (will regenerate as default on next launch)"
-    }
-    $chromeSecurePrefFile = Join-Path $chromeUserData 'Default\Secure Preferences'
-    if (Test-Path $chromeSecurePrefFile) {
-        Remove-Item $chromeSecurePrefFile -Force -ErrorAction SilentlyContinue
-    }
-
-    # Remove any signed-in Google accounts
+    # Reset Local State so no accounts or profile list survive
     $chromeLocalState = Join-Path $chromeUserData 'Local State'
     if (Test-Path $chromeLocalState) {
-        try {
-            $state = Get-Content $chromeLocalState -Raw | ConvertFrom-Json
-            if ($state.profile.info_cache) {
-                $state.profile.info_cache = [PSCustomObject]@{}
-            }
-            if ($state.profile.last_used) { $state.profile.last_used = 'Default' }
-            $state | ConvertTo-Json -Depth 20 | Set-Content $chromeLocalState -Encoding UTF8
-            Write-Log "Chrome: cleared account list from Local State"
-        } catch {
-            Write-Log "Chrome: could not modify Local State (non-fatal): $_" 'WARN'
-        }
+        Remove-Item $chromeLocalState -Force -ErrorAction SilentlyContinue
+        Write-Log "Chrome: deleted Local State"
     }
+
+    Write-Log "Chrome reset complete."
 } else {
     Write-Log "Chrome user data not found at $chromeUserData - skipping."
 }
 
 # ===========================================================================
-# 5. RESET MICROSOFT EDGE (clear all browsing data, reset to defaults)
+# 5. RESET MICROSOFT EDGE - full profile wipe
 # ===========================================================================
 Write-Log "--- Resetting Microsoft Edge ---"
 
-Stop-AppIfRunning 'msedge','MicrosoftEdge'
+# Kill Edge and wait until all processes are confirmed dead
+$edgeRetry = 0
+do {
+    Stop-Process -Name 'msedge' -Force -ErrorAction SilentlyContinue
+    Stop-Process -Name 'MicrosoftEdge' -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+    $edgeRetry++
+} while ((Get-Process -Name 'msedge' -ErrorAction SilentlyContinue) -and $edgeRetry -lt 10)
+
+if (Get-Process -Name 'msedge' -ErrorAction SilentlyContinue) {
+    Write-Log "WARNING: Edge could not be fully stopped after $edgeRetry attempts." 'WARN'
+} else {
+    Write-Log "Edge confirmed stopped."
+}
 
 $edgeUserData = "$userProfile\AppData\Local\Microsoft\Edge\User Data"
 if (Test-Path $edgeUserData) {
-    $edgeProfileItems = @(
-        'Default\History',
-        'Default\History-journal',
-        'Default\Cookies',
-        'Default\Cookies-journal',
-        'Default\Cache',
-        'Default\Code Cache',
-        'Default\GPUCache',
-        'Default\Login Data',
-        'Default\Login Data For Account',
-        'Default\Login Data-journal',
-        'Default\Web Data',
-        'Default\Web Data-journal',
-        'Default\Favicons',
-        'Default\Media History',
-        'Default\Network Action Predictor',
-        'Default\Visited Links',
-        'Default\Top Sites',
-        'Default\Shortcuts',
-        'Default\Last Session',
-        'Default\Last Tabs',
-        'Default\Current Session',
-        'Default\Current Tabs',
-        'Default\Session Storage',
-        'Default\Local Storage',
-        'Default\IndexedDB',
-        'Default\databases',
-        'Default\Extension State',
-        'Default\Service Worker',
-        'Default\File System',
-        'Default\Platform Notifications',
-        'Default\Download Metadata',
-        'Default\Collections',
-        'Default\Sync Data',
-        'Default\Autofill',
-        'Default\shared_proto_db',
-        'GrShaderCache',
-        'ShaderCache',
-        'Crashpad'
-    )
-    foreach ($item in $edgeProfileItems) {
-        $fullPath = Join-Path $edgeUserData $item
-        if (Test-Path $fullPath) {
-            Remove-Item $fullPath -Recurse -Force -ErrorAction SilentlyContinue
-            Write-Log "Edge: removed $item"
+    # Delete every profile folder (Default, Profile 1, Profile 2, etc.)
+    Get-ChildItem $edgeUserData -Directory | Where-Object {
+        $_.Name -eq 'Default' -or $_.Name -match '^Profile \d+$'
+    } | ForEach-Object {
+        Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Log "Edge: deleted profile folder $($_.Name)"
+    }
+
+    # Also wipe shared cache folders outside the profile
+    foreach ($folder in @('GrShaderCache','ShaderCache','Crashpad','GraphiteDawnCache')) {
+        $p = Join-Path $edgeUserData $folder
+        if (Test-Path $p) {
+            Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue
+            Write-Log "Edge: deleted $folder"
         }
     }
 
-    # Reset Edge preferences
-    $edgePrefFile = Join-Path $edgeUserData 'Default\Preferences'
-    if (Test-Path $edgePrefFile) {
-        Remove-Item $edgePrefFile -Force -ErrorAction SilentlyContinue
-        Write-Log "Edge: removed Preferences"
-    }
-    $edgeSecurePrefFile = Join-Path $edgeUserData 'Default\Secure Preferences'
-    if (Test-Path $edgeSecurePrefFile) {
-        Remove-Item $edgeSecurePrefFile -Force -ErrorAction SilentlyContinue
-    }
-
-    # Clear Edge account/profile info from Local State
+    # Reset Local State so no accounts or profile list survive
     $edgeLocalState = Join-Path $edgeUserData 'Local State'
     if (Test-Path $edgeLocalState) {
-        try {
-            $state = Get-Content $edgeLocalState -Raw | ConvertFrom-Json
-            if ($state.profile.info_cache) {
-                $state.profile.info_cache = [PSCustomObject]@{}
-            }
-            if ($state.profile.last_used) { $state.profile.last_used = 'Default' }
-            $state | ConvertTo-Json -Depth 20 | Set-Content $edgeLocalState -Encoding UTF8
-            Write-Log "Edge: cleared account list from Local State"
-        } catch {
-            Write-Log "Edge: could not modify Local State (non-fatal): $_" 'WARN'
-        }
+        Remove-Item $edgeLocalState -Force -ErrorAction SilentlyContinue
+        Write-Log "Edge: deleted Local State"
     }
+
+    Write-Log "Edge reset complete."
 } else {
     Write-Log "Edge user data not found at $edgeUserData - skipping."
 }
