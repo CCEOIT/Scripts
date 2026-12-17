@@ -404,6 +404,10 @@ $addResult = netsh wlan add profile filename="$xmlPath" user=all
 Write-Log "WiFi profile import: $addResult"
 Remove-Item $xmlPath -Force -ErrorAction SilentlyContinue
 
+# Force auto-connect on after import (belt-and-suspenders in case Windows resets it)
+netsh wlan set profileparameter name="$targetSSID" connectionmode=auto | Out-Null
+Write-Log "WiFi auto-connect enforced for: $targetSSID"
+
 # Connect and verify
 netsh wlan connect name="$targetSSID" | Out-Null
 Start-Sleep -Seconds 8
@@ -420,43 +424,69 @@ if ($currentSSID -eq $targetSSID) {
 }
 
 # ===========================================================================
-# 10. RESTORE CHROME AND EDGE DESKTOP SHORTCUTS
+# 10. RESTORE CHROME AND EDGE DESKTOP SHORTCUTS + PIN CHROME TO TASKBAR
 # Run last so nothing can remove them after this point.
 # ===========================================================================
 Write-Log "--- Restoring Chrome and Edge desktop shortcuts ---"
 
-$wsh = New-Object -ComObject WScript.Shell
+$wsh        = New-Object -ComObject WScript.Shell
+$chromeBin  = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+$edgeBin    = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 
+# Remove ALL existing Chrome shortcuts from the desktop first to avoid duplicates
+Get-ChildItem "$userProfile\Desktop" -Filter '*.lnk' -Force -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+        $target = $wsh.CreateShortcut($_.FullName).TargetPath
+        if ($target -like '*chrome*') {
+            Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+            Write-Log "Desktop: removed old Chrome shortcut $($_.Name)"
+        }
+    } catch {}
+}
+
+# Create a single clean Chrome shortcut
 $chromeShortcut = "$userProfile\Desktop\Google Chrome.lnk"
-$chromeBin      = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
-if (-not (Test-Path $chromeShortcut)) {
-    if (Test-Path $chromeBin) {
-        $s = $wsh.CreateShortcut($chromeShortcut)
-        $s.TargetPath       = $chromeBin
-        $s.Description      = 'Google Chrome'
-        $s.Save()
-        Write-Log "Created Chrome shortcut on Desktop"
-    } else {
-        Write-Log "Chrome executable not found at $chromeBin - shortcut not created" 'WARN'
+if (Test-Path $chromeBin) {
+    $s = $wsh.CreateShortcut($chromeShortcut)
+    $s.TargetPath  = $chromeBin
+    $s.Description = 'Google Chrome'
+    $s.Save()
+    Write-Log "Created Chrome shortcut on Desktop"
+
+    # Pin Chrome to the taskbar
+    try {
+        $shell  = New-Object -ComObject Shell.Application
+        $folder = $shell.Namespace((Split-Path $chromeBin))
+        $item   = $folder.ParseName((Split-Path $chromeBin -Leaf))
+        $item.InvokeVerb('taskbarpin')
+        Write-Log "Chrome pinned to taskbar"
+    } catch {
+        Write-Log "Could not pin Chrome to taskbar (non-fatal): $_" 'WARN'
     }
 } else {
-    Write-Log "Chrome shortcut already present"
+    Write-Log "Chrome executable not found at $chromeBin - shortcut not created" 'WARN'
+}
+
+# Edge shortcut - remove any existing ones first, then recreate
+Get-ChildItem "$userProfile\Desktop" -Filter '*.lnk' -Force -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+        $target = $wsh.CreateShortcut($_.FullName).TargetPath
+        if ($target -like '*msedge*' -or $target -like '*MicrosoftEdge*') {
+            Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+            Write-Log "Desktop: removed old Edge shortcut $($_.Name)"
+        }
+    } catch {}
 }
 
 $edgeShortcut = "$userProfile\Desktop\Microsoft Edge.lnk"
-$edgeBin      = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-if (-not (Test-Path $edgeShortcut)) {
-    if (Test-Path $edgeBin) {
-        $s = $wsh.CreateShortcut($edgeShortcut)
-        $s.TargetPath       = $edgeBin
-        $s.Description      = 'Microsoft Edge'
-        $s.Save()
-        Write-Log "Created Edge shortcut on Desktop"
-    } else {
-        Write-Log "Edge executable not found at $edgeBin - shortcut not created" 'WARN'
-    }
+if (Test-Path $edgeBin) {
+    $s = $wsh.CreateShortcut($edgeShortcut)
+    $s.TargetPath  = $edgeBin
+    $s.Description = 'Microsoft Edge'
+    $s.Save()
+    Write-Log "Created Edge shortcut on Desktop"
 } else {
-    Write-Log "Edge shortcut already present"
+    Write-Log "Edge executable not found at $edgeBin - shortcut not created" 'WARN'
 }
 
 # ===========================================================================
